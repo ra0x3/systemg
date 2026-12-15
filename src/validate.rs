@@ -108,9 +108,6 @@ fn root_required_keys(service: &crate::config::ServiceConfig) -> Vec<&'static st
     if service.capabilities.as_ref().is_some_and(|c| !c.is_empty()) {
         keys.push("capabilities");
     }
-    if service.limits.as_ref().is_some_and(|l| l.cgroup.is_some()) {
-        keys.push("limits.cgroup");
-    }
     if let Some(iso) = &service.isolation {
         let effective = iso.network.unwrap_or(false)
             || iso.mount.unwrap_or(false)
@@ -131,7 +128,7 @@ fn root_required_keys(service: &crate::config::ServiceConfig) -> Vec<&'static st
 /// Linux-only among the root-required keys: unenforceable on other platforms
 /// no matter the privilege level.
 fn linux_only(key: &str) -> bool {
-    matches!(key, "capabilities" | "limits.cgroup" | "isolation")
+    matches!(key, "capabilities" | "isolation")
 }
 
 /// Mode-enforceability pass: a manifest can be well-formed yet not startable
@@ -149,6 +146,9 @@ pub fn mode_findings(
     names.sort();
     for name in names {
         let service = &config.services[name];
+        if service.limits.as_ref().is_some_and(|l| l.cgroup.is_some()) {
+            findings.extend(cgroup_finding(name, system_mode, host));
+        }
         let keys = root_required_keys(service);
         if keys.is_empty() {
             continue;
@@ -163,7 +163,7 @@ pub fn mode_findings(
                     "service '{name}' declares {} — root-only, not startable in user mode (SG0705)",
                     keys.join(", ")
                 ),
-                why: "These keys need a root supervisor: user mode cannot switch users, grant capabilities, or attach cgroups/namespaces.".into(),
+                why: "These keys need a root supervisor: user mode cannot switch users, grant capabilities, or attach namespaces.".into(),
                 suggestion: "Check against the system runtime with `sysg validate --sys`; start with `sudo sysg --sys start ...` — or remove the root-only keys.".into(),
                 doc: format!("{DOCS}/how-it-works/dialog/codes#sg0705"),
             });
@@ -213,6 +213,41 @@ pub fn mode_findings(
         }
     }
     findings
+}
+
+/// What `limits.cgroup` means for startability. It is an error off Linux. In
+/// user mode it is a warning: start needs a cgroup that systemd delegated to
+/// the supervisor, and validate runs in a shell, so it cannot see that cgroup.
+fn cgroup_finding(name: &str, system_mode: bool, host: &HostFacts) -> Option<Diagnostic> {
+    if !host.linux {
+        return Some(Diagnostic {
+            severity: "error".into(),
+            line: None,
+            column: None,
+            kind: "linux-only-keys".into(),
+            message: format!(
+                "service '{name}' declares limits.cgroup, which only Linux can enforce"
+            ),
+            why: "cgroups are a Linux kernel mechanism; start on this platform cannot apply them.".into(),
+            suggestion: "Validate and run this manifest on a Linux host, or remove limits.cgroup.".into(),
+            doc: format!("{DOCS}/kernel-mode/sandboxing"),
+        });
+    }
+    if system_mode {
+        return None;
+    }
+    Some(Diagnostic {
+        severity: "warning".into(),
+        line: None,
+        column: None,
+        kind: "cgroup-needs-delegation".into(),
+        message: format!(
+            "service '{name}' declares limits.cgroup; a user-mode supervisor needs a cgroup that systemd delegates to it"
+        ),
+        why: "Validate runs in your shell, so it cannot see the supervisor's cgroup. If systemd did not delegate that cgroup, start refuses the service (schema v3) or runs it without the cap (schema v2).".into(),
+        suggestion: "Start the supervisor from a systemd unit with Delegate=yes: `sysg install-boot` writes one.".into(),
+        doc: format!("{DOCS}/how-it-works/configuration#limitscgroup"),
+    })
 }
 
 /// Reads and validates the configuration at `path`, returning a report and the

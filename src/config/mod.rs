@@ -1121,7 +1121,9 @@ pub struct LimitsConfig {
 #[derive(Debug, Deserialize, Clone, serde::Serialize, Default)]
 #[serde(deny_unknown_fields)]
 pub struct CgroupConfig {
-    /// Absolute path for the cgroup base; defaults to `/sys/fs/cgroup/systemg` when omitted.
+    /// Absolute path for the cgroup base. When omitted, a root supervisor uses
+    /// `/sys/fs/cgroup/systemg` and a non-root supervisor uses the cgroup that
+    /// systemd delegated to it.
     pub root: Option<String>,
     /// Memory limit written to `memory.max` (e.g., `512M`, `max`).
     pub memory_max: Option<String>,

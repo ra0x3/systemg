@@ -669,21 +669,15 @@ impl PrivilegeContext {
             return Ok(());
         };
 
-        let outcome = if getuid().is_root() {
-            apply_cgroup_settings(&self.service_hash, &cgroup_cfg)
-                .map(|procs| self.cgroup_procs = Some(std::sync::Arc::new(procs)))
-                .map_err(|err| {
-                    format!(
-                        "failed to configure cgroup for '{}': {err}",
-                        self.service_name
-                    )
-                })
-        } else {
-            Err(format!(
-                "service '{}' declares limits.cgroup, which needs a root supervisor",
-                self.service_name
-            ))
-        };
+        let outcome = crate::cgroup::base_for(cgroup_cfg.root.as_deref())
+            .and_then(|base| apply_cgroup_settings(&base, &self.service_hash, &cgroup_cfg))
+            .map(|procs| self.cgroup_procs = Some(std::sync::Arc::new(procs)))
+            .map_err(|err| {
+                format!(
+                    "failed to configure cgroup for '{}': {err}",
+                    self.service_name
+                )
+            });
 
         if let Err(reason) = outcome {
             if self.fail_closed {
@@ -785,15 +779,24 @@ fn caps_errno(err: &CapsError) -> Option<Errno> {
 }
 
 #[cfg(target_os = "linux")]
-/// Handles apply cgroup settings.
-fn apply_cgroup_settings(service_hash: &str, cfg: &CgroupConfig) -> io::Result<fs::File> {
-    let root = cfg
-        .root
-        .as_deref()
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/sys/fs/cgroup/systemg"));
+/// Creates the unit's cgroup under `base`, enables the controllers its
+/// ceilings need, writes the ceilings, and opens `cgroup.procs`.
+fn apply_cgroup_settings(
+    base: &std::path::Path,
+    service_hash: &str,
+    cfg: &CgroupConfig,
+) -> io::Result<fs::File> {
+    fs::create_dir_all(base)?;
+    let mut wanted = Vec::new();
+    if cfg.memory_max.is_some() {
+        wanted.push("memory");
+    }
+    if cfg.cpu_max.is_some() || cfg.cpu_weight.is_some() {
+        wanted.push("cpu");
+    }
+    crate::cgroup::enable_controllers(base, &wanted)?;
 
-    let unit_dir = root.join(sanitize_for_fs(service_hash));
+    let unit_dir = base.join(sanitize_for_fs(service_hash));
     fs::create_dir_all(&unit_dir)?;
 
     if let Some(memory_max) = &cfg.memory_max {
@@ -1032,9 +1035,18 @@ mod linux_tests {
         let unit_dir = root.path().join("demo_service");
         std::fs::create_dir_all(&unit_dir).expect("unit dir");
         std::fs::write(unit_dir.join("cgroup.procs"), b"").expect("seed procs");
+        std::fs::write(root.path().join("cgroup.controllers"), "cpu memory pids")
+            .expect("seed controllers");
+        std::fs::write(root.path().join("cgroup.subtree_control"), "")
+            .expect("seed subtree_control");
 
-        let procs = apply_cgroup_settings("demo.service", &cfg).expect("cgroup settings");
+        let procs = apply_cgroup_settings(root.path(), "demo.service", &cfg)
+            .expect("cgroup settings");
         drop(procs);
+
+        let subtree = std::fs::read_to_string(root.path().join("cgroup.subtree_control"))
+            .expect("subtree_control exists");
+        assert_eq!(subtree, "+memory +cpu");
 
         // The parent must NOT write a pid: the child joins itself before exec,
         // so nothing it forks can predate the ceiling.

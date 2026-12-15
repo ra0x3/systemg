@@ -3570,6 +3570,9 @@ impl Supervisor {
             }
         };
 
+        #[cfg(target_os = "linux")]
+        crate::cgroup::claim_at_boot();
+
         // Load (or create with defaults) the supervisor's OWN config — distinct
         // from any project manifest — and apply its log-rotation defaults as the
         // process-wide fallback beneath per-service/per-project `logs` blocks,

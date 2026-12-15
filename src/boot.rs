@@ -400,6 +400,7 @@ impl Unit {
             ));
         }
         out.push_str("KillMode=mixed\n");
+        out.push_str("Delegate=yes\n");
         out.push_str(&format!("TimeoutStopSec={STOP_TIMEOUT_SECS}\n"));
         out.push_str("Restart=on-failure\n");
         out.push_str(&format!("RestartSec={RESTART_DELAY_SECS}\n\n"));
@@ -1259,6 +1260,7 @@ mod tests {
         assert!(rendered.contains("User=ubuntu"));
         assert!(rendered.contains("Environment=HOME=/home/ubuntu"));
         assert!(rendered.contains("KillMode=mixed"));
+        assert!(rendered.contains("Delegate=yes"));
         assert!(rendered.contains("Restart=on-failure"));
         assert!(rendered.contains("WantedBy=multi-user.target"));
         assert!(!rendered.contains("ExecStop="));

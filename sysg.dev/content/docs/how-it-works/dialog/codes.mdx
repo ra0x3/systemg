@@ -633,7 +633,7 @@ forced.
 ### [SG0705](/reference/dialog/codes#sg0705)
 
 The manifest declares root-only keys (`user`, `group`, `capabilities`,
-`limits.cgroup`, `isolation`, non-empty `supplementary_groups`) and was
+`isolation`, non-empty `supplementary_groups`) and was
 validated against — or started in — user mode, which cannot enforce them.
 Validate against the system runtime with `sysg validate --sys` (no root
 needed), start with `sudo sysg --sys start`, or remove the keys.

@@ -61,14 +61,16 @@ A clean file reports success and exits `0`:
 <Info>
 **Validation is mode-aware.** `sysg validate` judges the manifest against
 **user mode**: root-only keys (`user`, `group`, `capabilities`,
-`limits.cgroup`, `isolation`, non-empty `supplementary_groups`) produce an
+`isolation`, non-empty `supplementary_groups`) produce an
 error finding ([SG0705](/reference/dialog/codes#sg0705)) — the file is
 well-formed (`valid: true`) but not startable in that mode
 (`startable: false`, exit 1). `sysg validate --sys` judges against
 **system (kernel) mode**, where those keys pass; accounts missing on the
 validating host surface as warnings (your deploy target may differ), and
 Linux-only keys on a non-Linux host remain errors. `--sys` here needs no
-root — validating reads, it never exercises privilege.
+root — validating reads, it never exercises privilege. `limits.cgroup` is a
+warning in user mode: start needs a cgroup that systemd delegates to the
+supervisor, and validate cannot see the supervisor's cgroup from your shell.
 </Info>
 
 ## Exit codes

@@ -122,6 +122,10 @@ pub mod inspect;
 /// Privilege dropping.
 pub mod privilege;
 
+/// The cgroup v2 base that holds per-service cgroups.
+#[cfg(target_os = "linux")]
+pub mod cgroup;
+
 /// Reports this binary's version alongside the resident supervisor's.
 pub mod version;
 
