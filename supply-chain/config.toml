@@ -232,7 +232,7 @@ version = "0.1.1"
 criteria = "safe-to-deploy"
 
 [[exemptions.form_urlencoded]]
-version = "1.2.2"
+version = "1.2.3"
 criteria = "safe-to-deploy"
 
 [[exemptions.fs2]]
@@ -488,7 +488,7 @@ version = "1.70.2"
 criteria = "safe-to-deploy"
 
 [[exemptions.openssl]]
-version = "0.10.75"
+version = "0.10.82"
 criteria = "safe-to-deploy"
 
 [[exemptions.openssl-macros]]
@@ -504,7 +504,7 @@ version = "300.5.4+3.5.4"
 criteria = "safe-to-deploy"
 
 [[exemptions.openssl-sys]]
-version = "0.9.111"
+version = "0.9.118"
 criteria = "safe-to-deploy"
 
 [[exemptions.parking_lot]]
@@ -688,7 +688,7 @@ version = "1.0.228"
 criteria = "safe-to-deploy"
 
 [[exemptions.serde_json]]
-version = "1.0.145"
+version = "1.0.157"
 criteria = "safe-to-deploy"
 
 [[exemptions.serde_urlencoded]]
@@ -892,7 +892,7 @@ version = "0.9.0"
 criteria = "safe-to-deploy"
 
 [[exemptions.url]]
-version = "2.5.7"
+version = "2.5.9"
 criteria = "safe-to-deploy"
 
 [[exemptions.utf8_iter]]
@@ -1137,4 +1137,8 @@ criteria = "safe-to-deploy"
 
 [[exemptions.zerovec-derive]]
 version = "0.11.2"
+criteria = "safe-to-deploy"
+
+[[exemptions.zmij]]
+version = "1.0.23"
 criteria = "safe-to-deploy"

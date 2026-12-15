@@ -185,6 +185,11 @@ pub struct ConfigV1 {
     pub services: HashMap<String, ServiceConfig>,
     /// Root directory from which relative paths are resolved.
     pub project_dir: Option<String>,
+    /// The folder the manifest's projects run from. The loader reads it from
+    /// the raw manifest before env expansion (see [`run_base`]), so this field
+    /// only makes the schema accept the key.
+    #[serde(default, rename = "root")]
+    _root: Option<String>,
     /// Optional environment variables that apply to all services by default.
     pub env: Option<EnvConfig>,
     /// Metrics collection configuration.
@@ -2561,13 +2566,11 @@ fn load_projects_from_content(
     config_path: &Path,
     warn_legacy: bool,
 ) -> Result<Vec<Config>, ProcessManagerError> {
-    let base_path = config_path
-        .parent()
-        .unwrap_or_else(|| Path::new("."))
-        .to_path_buf();
+    let manifest_dir = config_path.parent().unwrap_or_else(|| Path::new("."));
 
     parse_config_projects(&content).map_err(ProcessManagerError::ConfigParseError)?;
-    let (expanded_content, templates) = expand_manifest_env(&content, &base_path)?;
+    let (expanded_content, templates, base_path) =
+        expand_manifest_env(&content, manifest_dir)?;
     let (configs, legacy) = parse_config_projects_with_legacy(&expanded_content)
         .map_err(ProcessManagerError::ConfigParseError)?;
 
@@ -2707,20 +2710,74 @@ impl EnvLoader<'_> {
     }
 }
 
+/// The folder a manifest's projects run from.
+///
+/// Without `root` it is the manifest's own folder, exactly as written. With
+/// `root`, a relative value resolves from the manifest's folder and an
+/// absolute one is used as written. The result must be an existing directory,
+/// or the manifest is refused at load, so `start` and `validate` agree.
+fn run_base(
+    root: Option<&serde_yaml::Value>,
+    manifest_dir: &Path,
+) -> Result<PathBuf, ProcessManagerError> {
+    use serde_yaml::Value;
+    let invalid =
+        |value: String, reason: String| ProcessManagerError::ManifestFieldInvalid {
+            path: "root".to_string(),
+            value,
+            reason,
+        };
+    let raw = match root {
+        None | Some(Value::Null) => return Ok(manifest_dir.to_path_buf()),
+        Some(Value::String(raw)) => raw,
+        Some(other) => {
+            let shown = serde_yaml::to_string(other).unwrap_or_default();
+            return Err(invalid(
+                shown.trim().to_string(),
+                "expected a folder path".to_string(),
+            ));
+        }
+    };
+    let joined = manifest_dir.join(raw);
+    let resolved = joined.canonicalize().map_err(|err| {
+        let reason = if err.kind() == std::io::ErrorKind::NotFound {
+            format!("{} does not exist", joined.display())
+        } else {
+            format!("cannot resolve {}: {err}", joined.display())
+        };
+        invalid(raw.clone(), reason)
+    })?;
+    if !resolved.is_dir() {
+        return Err(invalid(
+            raw.clone(),
+            format!("{} is not a directory", resolved.display()),
+        ));
+    }
+    Ok(resolved)
+}
+
 /// Expands each project and service in its own scope on the YAML tree, so
 /// values cannot introduce YAML syntax or influence sibling services.
+///
+/// Returns the run base too. `root` is taken out before expansion and put back
+/// as written: env files resolve from the run base, so `root` cannot depend on
+/// them.
 fn expand_manifest_env(
     content: &str,
-    base: &Path,
-) -> Result<(String, HashMap<ServiceKey, CommandTemplates>), ProcessManagerError> {
+    manifest_dir: &Path,
+) -> Result<(String, HashMap<ServiceKey, CommandTemplates>, PathBuf), ProcessManagerError>
+{
     use serde_yaml::Value;
     let Value::Mapping(mut root) =
         serde_yaml::from_str(content).map_err(ProcessManagerError::ConfigParseError)?
     else {
         return Err(env_config_error("manifest must be a mapping"));
     };
+    let root_key = Value::String("root".to_string());
+    let run_root = root.remove(&root_key);
+    let base = run_base(run_root.as_ref(), manifest_dir)?;
     let mut loader = EnvLoader {
-        base,
+        base: &base,
         ambient: env::vars_os()
             .filter_map(|(key, value)| {
                 Some((key.into_string().ok()?, value.into_string().ok()?))
@@ -2760,9 +2817,13 @@ fn expand_manifest_env(
         }
         expanded.insert(projects_key, Value::Mapping(entries));
     }
+    if let Some(run_root) = run_root {
+        expanded.insert(root_key, run_root);
+    }
     let content = serde_yaml::to_string(&Value::Mapping(expanded))
         .map_err(ProcessManagerError::ConfigParseError)?;
-    Ok((content, loader.templates))
+    let templates = loader.templates;
+    Ok((content, templates, base))
 }
 
 /// Returns the `(name, value)` of every variable `template` references, read
@@ -3435,6 +3496,7 @@ services:
             projects: None,
             services,
             project_dir: Some("/tmp/systemg".into()),
+            _root: None,
             env: Some(EnvConfig {
                 file: Some(".env".into()),
                 vars: Some(HashMap::from([("RUST_LOG".into(), "debug".into())])),

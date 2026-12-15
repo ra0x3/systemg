@@ -3844,8 +3844,6 @@ struct DaemonContext {
     state_file: Arc<Mutex<ServiceStateFile>>,
     /// Reference to the service configuration.
     config: Arc<Config>,
-    /// Base directory for resolving relative service commands and assets.
-    project_root: PathBuf,
     /// Whether child services should be detached from systemg (legacy behavior).
     detach_children: bool,
     /// Tracks the number of restart attempts for each service.
@@ -3892,7 +3890,23 @@ struct DaemonContext {
     completion_claims: CompletionClaims,
 }
 
+/// The folder a project's commands, hooks and relative paths run from.
+///
+/// This is the loader's run base, read from the config the caller holds, so it
+/// follows a reloaded config. An empty value means the current directory.
+fn project_root_of(config: &Config) -> PathBuf {
+    match config.project_dir.as_deref() {
+        Some(dir) if !dir.trim().is_empty() => PathBuf::from(dir),
+        _ => PathBuf::from("."),
+    }
+}
+
 impl DaemonContext {
+    /// The run base of the config this context captured.
+    fn project_root(&self) -> PathBuf {
+        project_root_of(&self.config)
+    }
+
     /// Acquires the processes lock with ordering enforcement.
     fn lock_processes(
         &self,
@@ -4005,8 +4019,6 @@ pub struct Daemon {
     state_file: Arc<Mutex<ServiceStateFile>>,
     /// Detach children (legacy).
     detach_children: bool,
-    /// Project root dir.
-    project_root: PathBuf,
     /// Monitor loop active flag.
     running: Arc<AtomicBool>,
     /// Monitor thread handle.
@@ -4059,6 +4071,11 @@ impl Daemon {
         )
     }
 
+    /// The run base of the live config.
+    fn project_root(&self) -> PathBuf {
+        project_root_of(&self.cfg())
+    }
+
     /// Returns one of a service's command fields as it should be shown in
     /// logs and diagnostics, with `${VAR}` values and URL credentials kept out.
     fn shown(&self, service_name: &str, field: CommandField, fallback: &str) -> String {
@@ -4078,7 +4095,7 @@ impl Daemon {
         let service = config.services.get(service_name);
         let env = service.and_then(|service| service.env.as_ref());
         for (key, value) in
-            collect_service_env(&env.cloned(), &self.project_root, service_name)?
+            collect_service_env(&env.cloned(), &project_root_of(&config), service_name)?
         {
             command.env(key, value);
         }
@@ -4102,7 +4119,6 @@ impl Daemon {
             pid_file: Arc::clone(&self.pid_file),
             state_file: Arc::clone(&self.state_file),
             config: Arc::clone(&self.cfg()),
-            project_root: self.project_root.clone(),
             detach_children: self.detach_children,
             restart_counts: Arc::clone(&self.restart_counts),
             manual_stop_flags: Arc::clone(&self.manual_stop_flags),
@@ -4136,7 +4152,6 @@ impl Daemon {
             pid_file: Arc::clone(&ctx.pid_file),
             state_file: Arc::clone(&ctx.state_file),
             detach_children: ctx.detach_children,
-            project_root: ctx.project_root.clone(),
             running: Arc::clone(&ctx.running),
             monitor_handle: ctx.monitor_handle.upgrade()?,
             restart_counts: Arc::clone(&ctx.restart_counts),
@@ -4904,19 +4919,6 @@ impl Daemon {
             guard.set_store(store);
         }
 
-        let project_root = config
-            .project_dir
-            .as_ref()
-            .and_then(|dir| {
-                let trimmed = dir.trim();
-                if trimmed.is_empty() {
-                    None
-                } else {
-                    Some(PathBuf::from(trimmed))
-                }
-            })
-            .unwrap_or_else(|| PathBuf::from("."));
-
         Self {
             processes: Arc::new(Mutex::new(HashMap::new())),
             config: Arc::new(std::sync::Mutex::new(Arc::new(config))),
@@ -4925,7 +4927,6 @@ impl Daemon {
             detach_children,
             running: Arc::new(AtomicBool::new(false)),
             monitor_handle: Arc::new(Mutex::new(None)),
-            project_root,
             restart_counts: Arc::new(Mutex::new(HashMap::new())),
             manual_stop_flags: Arc::new(Mutex::new(HashSet::new())),
             restart_suppressed: Arc::new(Mutex::new(HashSet::new())),
@@ -5712,7 +5713,7 @@ impl Daemon {
         project: &str,
         service_name: &str,
         service_config: &ServiceConfig,
-        working_dir: PathBuf,
+        project_root: PathBuf,
         processes: Arc<Mutex<HashMap<String, ManagedChild>>>,
         // Vestigial: every service now leads its own session unconditionally, so
         // this flag no longer changes spawn behaviour. Kept until the plumbing
@@ -5758,13 +5759,13 @@ impl Daemon {
                 cmd
             }
         };
-        let working_dir = match service_config.working_dir.as_deref() {
-            Some(dir) => working_dir.join(dir),
-            None => working_dir,
+        let service_dir = match service_config.working_dir.as_deref() {
+            Some(dir) => project_root.join(dir),
+            None => project_root.clone(),
         };
-        cmd.current_dir(&working_dir);
+        cmd.current_dir(&service_dir);
 
-        debug!("Executing '{service_name}' in {}", working_dir.display());
+        debug!("Executing '{service_name}' in {}", service_dir.display());
 
         match log_settings.sink {
             LogSink::File => {
@@ -5781,7 +5782,7 @@ impl Daemon {
         }
 
         let mut merged_env =
-            collect_service_env(&service_config.env, &working_dir, service_name)?;
+            collect_service_env(&service_config.env, &project_root, service_name)?;
 
         let mut privilege = crate::privilege::PrivilegeContext::from_service(
             service_name,
@@ -6013,7 +6014,7 @@ impl Daemon {
             &ctx.config.project.id,
             service_name,
             service_config,
-            ctx.project_root.clone(),
+            ctx.project_root(),
             Arc::clone(&ctx.processes),
             ctx.detach_children,
             ctx.pipe_stderr.load(Ordering::SeqCst),
@@ -6318,7 +6319,7 @@ impl Daemon {
 
         let mut cmd = Command::new(DEFAULT_SHELL);
         cmd.arg(SHELL_COMMAND_FLAG).arg(skip_command);
-        cmd.current_dir(&self.project_root);
+        cmd.current_dir(self.project_root());
         cmd.stdout(Stdio::null()).stderr(Stdio::null());
         self.set_service_env(&mut cmd, service_name)?;
 
@@ -6494,7 +6495,7 @@ impl Daemon {
                 &service.env,
                 "onerr",
                 service_name,
-                &self.project_root,
+                &self.project_root(),
                 Some((&self.boot_epoch, &self.boot_cancelled)),
                 context,
             );
@@ -7936,7 +7937,7 @@ impl Daemon {
         let mut cmd = Command::new("sh");
         cmd.arg("-c")
             .arg(command)
-            .current_dir(&self.project_root)
+            .current_dir(self.project_root())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
         self.set_service_env(&mut cmd, service_name)?;
@@ -8618,7 +8619,7 @@ impl Daemon {
     ) -> Result<bool, std::io::Error> {
         let mut child = Command::new(DEFAULT_SHELL);
         child.arg(SHELL_COMMAND_FLAG).arg(command);
-        child.current_dir(&self.project_root);
+        child.current_dir(self.project_root());
         self.set_service_env(&mut child, service_name)?;
         child.stdout(Stdio::null());
         child.stderr(Stdio::null());
@@ -8719,7 +8720,7 @@ impl Daemon {
             if path.is_absolute() {
                 path
             } else {
-                self.project_root.join(path)
+                self.project_root().join(path)
             }
         } else {
             runtime::state_dir().join(format!(
@@ -8824,7 +8825,7 @@ impl Daemon {
 
         let mut cmd = Command::new(DEFAULT_SHELL);
         cmd.arg(SHELL_COMMAND_FLAG).arg(rendered_command);
-        cmd.current_dir(&self.project_root);
+        cmd.current_dir(self.project_root());
         cmd.env("SYSG_ACTIVE_SLOT", active_slot);
         cmd.env("SYSG_CANDIDATE_SLOT", candidate_slot);
         cmd.env("SYSG_SERVICE_NAME", service_name);
@@ -9099,7 +9100,7 @@ impl Daemon {
                 &service.env,
                 "onstart",
                 name,
-                &self.project_root,
+                &self.project_root(),
                 Some((&self.boot_epoch, &self.boot_cancelled)),
                 &HookContext::onstart(),
             );
@@ -9161,7 +9162,7 @@ impl Daemon {
                 &service.env,
                 "onstart",
                 name,
-                &self.project_root,
+                &self.project_root(),
                 Some((&self.boot_epoch, &self.boot_cancelled)),
                 &HookContext::onstart(),
             );
@@ -10266,7 +10267,7 @@ impl Daemon {
                                 &env,
                                 "onerr",
                                 &name,
-                                &ctx.project_root,
+                                &ctx.project_root(),
                                 None,
                                 &HookContext::service_exit(exit_code),
                             );

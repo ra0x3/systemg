@@ -355,10 +355,25 @@ pub fn validate(path: &str, system_mode: bool) -> (ValidationReport, Option<Stri
             )
         }
         Err(err) => {
-            let diagnostic = classify_semantic(&err);
+            let mut diagnostic = classify_semantic(&err);
+            if diagnostic.kind == "invalid-root" {
+                diagnostic.line = top_level_key_line(&content, "root");
+            }
             (ValidationReport::failed(path, diagnostic), Some(content))
         }
     }
+}
+
+/// The 1-based line of a top-level `key:` in the manifest, if the file
+/// declares it there (a key that came from an `!include` has no line here).
+fn top_level_key_line(content: &str, key: &str) -> Option<usize> {
+    content
+        .lines()
+        .position(|line| {
+            line.strip_prefix(key)
+                .is_some_and(|rest| rest.trim_start().starts_with(':'))
+        })
+        .map(|index| index + 1)
 }
 
 /// Maps a resolved-config error (dependency graph, env expansion) to a
@@ -383,6 +398,12 @@ fn classify_semantic(err: &ProcessManagerError) -> Diagnostic {
             "The config interpolates a `${VAR}` that is not set in the environment or env file.",
             "Export the variable, add it to your env file, or set it under `env.vars`.",
             "/how-it-works/configuration",
+        ),
+        ProcessManagerError::ManifestFieldInvalid { path, .. } if path == "root" => (
+            "invalid-root",
+            "`root` sets the folder the manifest's projects run from, so it must name an existing directory. start refuses the manifest too (SG0210).",
+            "Set root to an existing directory. A relative value resolves from the manifest's folder, for example `root: ..`.",
+            "/how-it-works/configuration#root",
         ),
         ProcessManagerError::ManifestFieldInvalid { .. } => (
             "invalid-field-value",

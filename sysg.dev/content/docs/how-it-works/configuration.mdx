@@ -412,11 +412,45 @@ A service declares `command` or `exec`, never both. Nothing is quoted, split,
 or expanded: each list entry is passed through as one argument, so a value
 containing spaces stays one argument.
 
+### `root`
+
+A top-level field that sets the folder the manifest's projects run from.
+Without it, that folder is the manifest's own directory. A relative value
+resolves from the manifest's directory, and an absolute value is used as
+written.
+
+```yaml
+# <repo>/sysg/prod.yaml runs everything from <repo>
+version: "2"
+root: ..
+projects:
+  api:
+    services:
+      server:
+        command: "./target/release/server"
+```
+
+`root` replaces the manifest's directory for every project and loose service
+in the file. That covers `command` and `exec`, `working_dir`, env `file:` paths
+at every level, hooks, `pre_start`, health check commands, `skip`, cron runs,
+the blue/green `state_path` and switch command, and the metrics
+`spillover_path`.
+
+These stay tied to the manifest file: `!include` paths, the registered config
+path, and the id of a loose (project-less) manifest.
+
+`root` must be an existing directory. Otherwise `start` refuses the manifest,
+and `sysg validate` reports the line. `root` is not env-expanded, because env
+files resolve from it. A changed `root` takes effect on a plain
+`sysg restart`. `restart --delta` and `start -c` only act on services whose
+definition changed.
+
 ### `working_dir`
 
-The directory the service runs in, relative to the manifest's directory or
-absolute. Without it, a service that needs another directory has to say
-`cd elsewhere && ...`, which forces the shell form.
+The directory the service runs in, relative to the run base or absolute. The
+run base is [`root`](#root) when the manifest sets it, and the manifest's
+directory otherwise. Without `working_dir`, a service that needs another
+directory has to say `cd elsewhere && ...`, which forces the shell form.
 
 ```yaml
 services:
@@ -845,7 +879,8 @@ Controls how restarts are performed and what validation happens before cutover.
 | `blue_green` | object | Single-host blue/green rollout settings |
 
 <Note>
-  `pre_start` runs from the manifest directory with the service environment.
+  `pre_start` runs from the run base ([`root`](#root), or the manifest
+  directory) with the service environment.
   Its output is captured in the service log. A non-zero exit is
   [`SG0103`](/reference/dialog/codes#sg0103); exceeding the `supervisor.xml`
   `pre_start_secs` budget is [`SG0108`](/reference/dialog/codes#sg0108), and

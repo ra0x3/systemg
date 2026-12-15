@@ -298,7 +298,8 @@ mod tests {
 
         enable_controllers(base.path(), &["memory", "cpu"]).expect("enable");
 
-        let written = fs::read_to_string(base.path().join("cgroup.subtree_control")).unwrap();
+        let written =
+            fs::read_to_string(base.path().join("cgroup.subtree_control")).unwrap();
         assert_eq!(written, "+memory");
     }
 
@@ -310,7 +311,10 @@ mod tests {
 
         let err = enable_controllers(base.path(), &["memory"]).unwrap_err();
         let message = err.to_string();
-        assert!(message.contains("memory controller is not available"), "{message}");
+        assert!(
+            message.contains("memory controller is not available"),
+            "{message}"
+        );
         assert!(message.contains("Delegate=yes"), "{message}");
     }
 }

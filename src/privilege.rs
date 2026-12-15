@@ -670,7 +670,9 @@ impl PrivilegeContext {
         };
 
         let outcome = crate::cgroup::base_for(cgroup_cfg.root.as_deref())
-            .and_then(|base| apply_cgroup_settings(&base, &self.service_hash, &cgroup_cfg))
+            .and_then(|base| {
+                apply_cgroup_settings(&base, &self.service_hash, &cgroup_cfg)
+            })
             .map(|procs| self.cgroup_procs = Some(std::sync::Arc::new(procs)))
             .map_err(|err| {
                 format!(
