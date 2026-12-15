@@ -306,6 +306,10 @@ Durations are a whole number with an optional unit — `ms`, `s`, `m`, or `h`
 same value. Fractions (`0.5s`) are not accepted; write them in a smaller unit
 (`500ms`). A health check's `interval` must also be greater than zero.
 
+A top-level [`root`](/docs/how-it-works/configuration#root) must name an
+existing directory. A relative value resolves from the manifest's directory,
+so a manifest in `<repo>/sysg/` that runs from `<repo>` sets `root: ..`.
+
 ## Restart
 
 ### [SG0301](/reference/dialog/codes#sg0301)

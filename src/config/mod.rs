@@ -189,7 +189,7 @@ pub struct ConfigV1 {
     /// the raw manifest before env expansion (see [`run_base`]), so this field
     /// only makes the schema accept the key.
     #[serde(default, rename = "root")]
-    _root: Option<String>,
+    _root: Option<serde_yaml::Value>,
     /// Optional environment variables that apply to all services by default.
     pub env: Option<EnvConfig>,
     /// Metrics collection configuration.

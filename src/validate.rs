@@ -275,6 +275,7 @@ pub fn validate(path: &str, system_mode: bool) -> (ValidationReport, Option<Stri
         }
     };
 
+    let source = content.clone();
     let content = match crate::config::resolve_includes(&content, Path::new(path)) {
         Ok(resolved) => resolved,
         Err(err) => {
@@ -356,7 +357,7 @@ pub fn validate(path: &str, system_mode: bool) -> (ValidationReport, Option<Stri
         }
         Err(err) => {
             let mut diagnostic = classify_semantic(&err);
-            if diagnostic.kind == "invalid-root" {
+            if diagnostic.kind == "invalid-root" && content == source {
                 diagnostic.line = top_level_key_line(&content, "root");
             }
             (ValidationReport::failed(path, diagnostic), Some(content))
@@ -364,14 +365,19 @@ pub fn validate(path: &str, system_mode: bool) -> (ValidationReport, Option<Stri
     }
 }
 
-/// The 1-based line of a top-level `key:` in the manifest, if the file
-/// declares it there (a key that came from an `!include` has no line here).
+/// The 1-based line of a top-level `key:` in the manifest, plain or quoted.
+///
+/// The caller asks only when the manifest has no includes, so the line always
+/// matches the file on disk.
 fn top_level_key_line(content: &str, key: &str) -> Option<usize> {
+    let spellings = [key.to_string(), format!("\"{key}\""), format!("'{key}'")];
     content
         .lines()
         .position(|line| {
-            line.strip_prefix(key)
-                .is_some_and(|rest| rest.trim_start().starts_with(':'))
+            spellings.iter().any(|spelling| {
+                line.strip_prefix(spelling.as_str())
+                    .is_some_and(|rest| rest.trim_start().starts_with(':'))
+            })
         })
         .map(|index| index + 1)
 }

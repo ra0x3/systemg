@@ -55,6 +55,8 @@ A clean file reports success and exits `0`:
 - **Dependencies** — `depends_on` references exist and form no cycle.
 - **Project id** — every named project has a valid, non-empty id.
 - **Environment** — `${VAR}` interpolations resolve from the environment or env file.
+- **Run base** — a top-level [`root`](/docs/how-it-works/configuration#root)
+  names an existing directory. A bad `root` is reported with its line.
 - **Mode enforceability** — whether the mode you validated against could
   actually start this manifest (see below).
 

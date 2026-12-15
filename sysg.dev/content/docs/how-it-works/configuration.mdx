@@ -334,7 +334,8 @@ services:
 Splits a manifest across files: an `!include <path>` tag at any node is
 replaced by the parsed content of the referenced file. Relative paths resolve
 against the directory of the file doing the including, and included files can
-include further files.
+include further files. Include paths do not follow [`root`](#root), because
+sysg assembles the manifest before it reads `root`.
 
 ```yaml
 version: "2"
@@ -789,7 +790,7 @@ Environment sources and inline overrides merged into the service process environ
 | Field | Type | Description |
 |-------|------|-------------|
 | `vars` | object | Key-value environment variables |
-| `file` | string | Path to env file |
+| `file` | string | Path to env file. A relative path resolves from the run base: [`root`](#root) when set, otherwise the manifest's directory. A service's `working_dir` does not change it. |
 | `inherit_env` | bool | Let a privilege-dropped service inherit the supervisor's environment instead of starting clean (default `false`) |
 | `clear_session_vars` | bool | Strip session-scoped variables like `SSH_*` and `DISPLAY` (default `true`) |
 | `strip` | array | Additional variable names to remove from the service environment |
