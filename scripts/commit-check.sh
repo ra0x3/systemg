@@ -90,6 +90,11 @@ run_labeled \
   "cd \"${REPO_ROOT}\" && cargo audit"
 
 run_labeled \
+  "rust:deny" \
+  "${YELLOW}" \
+  "cd \"${REPO_ROOT}\" && cargo deny --all-features --log-level warn check"
+
+run_labeled \
   "rust:vet" \
   "${YELLOW}" \
   "cd \"${REPO_ROOT}\" && cargo vet --locked"

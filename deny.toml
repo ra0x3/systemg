@@ -13,6 +13,9 @@ version = 2
 yanked = "deny"
 ignore = [
     { id = "RUSTSEC-2024-0449", reason = "unsafe-libyaml is unmaintained, not vulnerable; only pulled in by serde_yaml_ng 0.10, the latest release, with no maintained drop-in" },
+    { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained with no patched release; used across src and by cron 0.12. Remove when sysg moves to jiff" },
+    { id = "RUSTSEC-2026-0555", reason = "chrono-tz is unmaintained with no patched release; used for cron timezones. Remove when sysg moves to jiff" },
+    { id = "RUSTSEC-2026-0559", reason = "chrono-tz-build is unmaintained with no patched release; build dependency of chrono-tz. Remove when sysg moves to jiff" },
 ]
 
 [licenses]
