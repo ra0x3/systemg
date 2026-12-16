@@ -1815,7 +1815,7 @@ dependencies = [
 
 [[package]]
 name = "systemg"
-version = "0.70.4"
+version = "0.70.5"
 dependencies = [
  "assert_cmd",
  "caps",
